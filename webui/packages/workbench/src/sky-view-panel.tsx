@@ -1,5 +1,6 @@
 import {h} from 'preact';
 import {useEffect, useMemo, useRef, useState} from 'preact/hooks';
+import {skyViewSatellites} from '@satpulse/gps/skyview';
 import type {SatellitesMsg, SVInfo, SignalInfo} from './app';
 
 interface Props {
@@ -103,8 +104,8 @@ function tooltipText(sv: SVInfo): string {
 }
 
 export function SkyViewPanel({msg}: Props) {
-    const satellites = useMemo(() => simplifySignals(msg?.info || []), [msg]);
-    const usedValid = satellites.some(s => s.used === true);
+    const satellites = useMemo(() => skyViewSatellites(simplifySignals(msg?.info || [])), [msg]);
+    const usedValid = msg?.info?.some(s => s.used === true);
     const svgRef = useRef<SVGSVGElement>(null);
 
     useEffect(() => {
@@ -170,7 +171,6 @@ export function SkyViewPanel({msg}: Props) {
 
                 {/* Satellite dots */}
                 {satellites.map(sv => {
-                    if (!sv.lookAngles) return null;
                     const [x, y] = toXY(sv.lookAngles.azimuth, sv.lookAngles.elevation);
                     const key = gnssKey(sv.id);
                     const unused = usedValid && !sv.used;
@@ -197,12 +197,14 @@ interface LegendProps {
     msg: SatellitesMsg | null;
 }
 
+export function skyViewLegendKeys(satellites: readonly SVInfo[]) {
+    const seen = new Set<GnssKey>();
+    for (const sv of skyViewSatellites(satellites)) seen.add(gnssKey(sv.id));
+    return GNSS_ORDER.filter(k => seen.has(k));
+}
+
 export function SkyViewLegend({msg}: LegendProps) {
-    const presentKeys = useMemo(() => {
-        const seen = new Set<GnssKey>();
-        for (const sv of msg?.info || []) seen.add(gnssKey(sv.id));
-        return GNSS_ORDER.filter(k => seen.has(k));
-    }, [msg]);
+    const presentKeys = useMemo(() => skyViewLegendKeys(msg?.info || []), [msg]);
     if (presentKeys.length === 0) return null;
     const box = DOT_RADIUS * 2;
     const px = `calc(var(--sky-unit-px, 2px) * ${box})`;

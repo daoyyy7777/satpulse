@@ -1,8 +1,10 @@
 import type { SVInfo, SignalInfo } from '@satpulse/gps/gpsprot';
+import { skyViewSatellites } from '@satpulse/gps/skyview';
 
 // Generate the SVG element for the SkyView.
 // Assumes satellites has already been simplified with simplifySignals.
 export function SkyView(satellites: SVInfo[]) {
+    const usedValid = satellites.some(s => s.used === true);
     const SIZE = 200;
     const RADIUS = SIZE / 2;
     const STROKE_PAD = 1;
@@ -62,13 +64,11 @@ export function SkyView(satellites: SVInfo[]) {
             <text x={SIZE - COMPASS_PADDING} y={RADIUS + CAP_X_HEIGHT_DIFF} text-anchor="end" dominant-baseline="middle" class="fill-gray-500 text-[6px]">E</text>
             <text x={COMPASS_PADDING} y={RADIUS + CAP_X_HEIGHT_DIFF} text-anchor="start" dominant-baseline="middle" class="fill-gray-500 text-[6px]">W</text>
             
-            {satellites.map((sv) => {
-                if (!sv.lookAngles) return null;
+            {skyViewSatellites(satellites).map((sv) => {
                 const [x, y] = toXY(sv.lookAngles.azimuth, sv.lookAngles.elevation);
                 // A satellite is known to be unused if some satellite is marked as used and sv.used is not true.
                 // Mark unused satellites with "-" if known to be unused.
                 // Balance the trailing "-" with an invisible leading "-", so that the svid is centered.
-                const usedValid = satellites.some(s => s.used === true);
                 const unused = usedValid && !sv.used; // known unused
                 // Fade by signal strength when it is known; a satellite with no
                 // signal-strength info gets no fade class, so it stays fully visible.
