@@ -109,10 +109,18 @@ func (buf *Buffer) msgUTCTime(msg *gpsprot.TimeMsg, tRead time.Time) {
 	// A PrePulse message describes the upcoming pulse, so its UTC is ahead
 	// of its read time by most of a second and must not serve as a
 	// (utc, tRead) pair.
-	if buf.msgUTCTimer == nil || !msg.UTCTime.IsSet() || msg.Ref == gpsprot.PrePulse {
+	if buf.msgUTCTimer == nil || msg.Ref == gpsprot.PrePulse {
 		return
 	}
-	ut := msg.UTCTime.Get()
+	var ut ptime.UTCTime
+	if msg.UTCTime.IsSet() {
+		ut = msg.UTCTime.Get()
+	} else if !msg.TAITime.IsZero() {
+		// Use the same leap second as the pulse path and TimeTicker.
+		ut = buf.ls.TimeToUTC(msg.TAITime)
+	} else {
+		return
+	}
 	// Skip leap second (23:59:60)
 	if ut.TimeOfDay >= 24*time.Hour {
 		return

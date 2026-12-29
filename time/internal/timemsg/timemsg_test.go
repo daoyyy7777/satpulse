@@ -747,6 +747,8 @@ func TestMsgUTCTimer(t *testing.T) {
 		})
 	}
 	ls := ptime.LeapSecond{UTCOffAfter: 37}
+	noon := utc(12, 0, 0)
+	tai := ls.UTCtoTime(noon.Get())
 	tRead := time.Now()
 	readAt := func(ms int) time.Time {
 		return tRead.Add(time.Duration(ms) * time.Millisecond)
@@ -783,11 +785,29 @@ func TestMsgUTCTimer(t *testing.T) {
 			expectN: 2,
 		},
 		{
-			name: "tai_only_ignored",
-			msgs: func() []input {
-				u := utc(12, 0, 0)
-				return []input{{&gpsprot.TimeMsg{TAITime: ls.UTCtoTime(u.Get())}, readAt(500)}}
-			}(),
+			name:    "tai_only",
+			msgs:    []input{{&gpsprot.TimeMsg{TAITime: tai}, readAt(500)}},
+			expectN: 1,
+		},
+		{
+			name: "tai_and_utc_same_epoch",
+			msgs: []input{
+				{&gpsprot.TimeMsg{TAITime: tai}, readAt(500)},
+				{&gpsprot.TimeMsg{UTCTime: noon}, readAt(600)},
+			},
+			expectN: 1,
+		},
+		{
+			name: "explicit_utc_preferred",
+			msgs: []input{
+				{&gpsprot.TimeMsg{TAITime: tai.Add(-time.Second), UTCTime: noon}, readAt(500)},
+				{&gpsprot.TimeMsg{UTCTime: noon}, readAt(600)},
+			},
+			expectN: 1,
+		},
+		{
+			name:    "tai_pre_pulse_skipped",
+			msgs:    []input{{&gpsprot.TimeMsg{TAITime: tai, Ref: gpsprot.PrePulse}, readAt(500)}},
 			expectN: 0,
 		},
 		{
@@ -839,6 +859,37 @@ func TestMsgUTCTimer(t *testing.T) {
 				t.Errorf("got %d samples, want %d", len(rec.samples), tc.expectN)
 			}
 		})
+	}
+}
+
+func TestMsgUTCTimerTAI(t *testing.T) {
+	lg := slog.New(slog.NewTextHandler(io.Discard, nil))
+	buf := NewBuffer(lg, 5*time.Second, ptime.LeapSecond2016(), gpsprot.GPS)
+	rec := &recordingTimer{}
+	buf.SetMsgUTCTimer(rec)
+	day := time.Date(2026, time.June, 30, 0, 0, 0, 0, time.UTC)
+	ls := ptime.LeapSecondOnDate(day, 37, 38)
+	tRead := day.Add(24*time.Hour + 200*time.Millisecond)
+	buf.LeapSecond(&gpsprot.LeapSecondMsg{LeapSecond: ls}, tRead.Add(-2*time.Second))
+	buf.Time(&gpsprot.TimeMsg{TAITime: ls.OffChangeTime.Add(-time.Second)}, tRead.Add(-time.Second))
+	if len(rec.samples) != 0 {
+		t.Fatal("got a sample during the leap second")
+	}
+	msg := &gpsprot.TimeMsg{
+		Ref:       gpsprot.NavSolution,
+		TAITime:   ls.OffChangeTime.Add(15 * time.Microsecond),
+		ReadDelay: gpsprot.Duration(30 * time.Millisecond),
+	}
+	buf.Time(msg, tRead)
+	if len(rec.samples) != 1 {
+		t.Fatalf("got %d samples, want 1", len(rec.samples))
+	}
+	s := rec.samples[0]
+	if !s.utc.Equal(day.Add(24*time.Hour)) || !s.read.Equal(tRead.Add(-30*time.Millisecond)) || s.leap != ptime.LeapSecondNone {
+		t.Errorf("unexpected sample: %+v", s)
+	}
+	if msg.UTCTime.IsSet() {
+		t.Error("filled UTC in the buffered message")
 	}
 }
 
